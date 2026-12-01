@@ -60,7 +60,12 @@ CREATE TABLE ps_endpoints (
   max_audio_streams        INTEGER,
   max_video_streams        INTEGER,
   allow_transfer           TEXT,
-  dtmf_mode                TEXT
+  dtmf_mode                TEXT,
+  -- Per-user carrier trunks (carrier-<ext>); also added by api/src/migrate.js
+  outbound_auth            TEXT,
+  from_user                TEXT,
+  from_domain              TEXT,
+  send_pai                 TEXT
 );
 
 CREATE TABLE ps_auths (
@@ -77,7 +82,8 @@ CREATE TABLE ps_aors (
   remove_existing   TEXT,
   qualify_frequency INTEGER,
   default_expiration INTEGER,
-  maximum_expiration INTEGER
+  maximum_expiration INTEGER,
+  contact           TEXT  -- static contact, used by carrier-<ext> trunks
 );
 
 -- ===================== CDR (cdr_pgsql) =====================

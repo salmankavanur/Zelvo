@@ -1,6 +1,9 @@
 import bcrypt from 'bcryptjs';
 import { pool, tx } from '../db.js';
-import { createUser, deleteUser, publicUser, rotateSipPassword, syncEndpoint } from '../accounts.js';
+import {
+  createUser, deleteUser, getCarrierAccount, publicUser, removeCarrierAccount, rotateSipPassword, setCarrierAccount, syncEndpoint,
+} from '../accounts.js';
+import { carrierBody } from './me.js';
 
 export default async function adminRoutes(app) {
   app.addHook('preHandler', app.authenticate);
@@ -79,6 +82,32 @@ export default async function adminRoutes(app) {
       return true;
     });
     return done ? { ok: true } : reply.code(404).send({ error: 'Not found' });
+  });
+
+  // ----- A user's carrier (ISP) SIP account, e.g. set up by support staff -----
+  const userById = async (c, id) => (await c.query('SELECT * FROM users WHERE id = $1', [Number(id)])).rows[0];
+
+  app.get('/admin/users/:id/carrier', async (req, reply) => {
+    const u = await userById(pool, req.params.id);
+    return u ? getCarrierAccount(pool, u) : reply.code(404).send({ error: 'Not found' });
+  });
+
+  app.put('/admin/users/:id/carrier', { schema: { body: carrierBody } }, async (req, reply) => {
+    const result = await tx(async (c) => {
+      const u = await userById(c, req.params.id);
+      return u ? setCarrierAccount(c, u, req.body) : null;
+    });
+    return result ?? reply.code(404).send({ error: 'Not found' });
+  });
+
+  app.delete('/admin/users/:id/carrier', async (req, reply) => {
+    const result = await tx(async (c) => {
+      const u = await userById(c, req.params.id);
+      if (!u) return null;
+      await removeCarrierAccount(c, u);
+      return getCarrierAccount(c, u);
+    });
+    return result ?? reply.code(404).send({ error: 'Not found' });
   });
 
   // ----- DIDs (public numbers from the ISP trunk) -----

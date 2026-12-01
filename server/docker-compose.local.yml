@@ -35,6 +35,9 @@ services:
       DATABASE_URL: postgres://zelvo:localtestpw@db:5432/zelvo
       SIP_WS_URL: ws://localhost:8080/ws
       TURN_HOST: ${PUBLIC_IP:-127.0.0.1}
+      # Carrier for per-user accounts (PUT /api/me/carrier)
+      CARRIER_HOST: ${CARRIER_HOST:-}
+      CARRIER_PORT: ${CARRIER_PORT:-5060}
     depends_on:
       db: { condition: service_healthy }
 
@@ -56,6 +59,8 @@ services:
       TRUNK_PASS: ${TRUNK_PASS:-}
       TRUNK_REGISTER: ${TRUNK_REGISTER:-yes}
       TRUNK_CALLERID: ${TRUNK_CALLERID:-}
+      COUNTRY_CODE: ${COUNTRY_CODE:-}
+      NATIONAL_NUMBER_LENGTH: ${NATIONAL_NUMBER_LENGTH:-10}
     ports:
       # SIP for the ISP trunk: some providers ignore rport and reply to the
       # Via address (PUBLIC_IP:5060), so that port must reach the container.

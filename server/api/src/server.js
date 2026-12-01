@@ -8,6 +8,7 @@ import authRoutes from './routes/auth.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
 import internalRoutes from './routes/internal.js';
+import { migrate } from './migrate.js';
 
 const app = Fastify({ logger: true, trustProxy: true, bodyLimit: 64 * 1024 });
 
@@ -48,4 +49,5 @@ const shutdown = async () => {
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
+await migrate(app.log);
 await app.listen({ host: '0.0.0.0', port: config.port });

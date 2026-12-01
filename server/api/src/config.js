@@ -25,6 +25,12 @@ export const config = {
   sipWsUrl: opt('SIP_WS_URL'),
   internalKey: required('INTERNAL_API_KEY'),
   allowSignup: opt('ALLOW_SIGNUP') === 'true',
+  // Carrier whose per-user SIP accounts Zelvo dials out through (e.g. the ISP).
+  // Empty = users cannot link a carrier account.
+  carrier: {
+    host: opt('CARRIER_HOST'),
+    port: Number(opt('CARRIER_PORT', '5060')),
+  },
   push: {
     vapidPublicKey: opt('VAPID_PUBLIC_KEY'),
     vapidPrivateKey: opt('VAPID_PRIVATE_KEY'),

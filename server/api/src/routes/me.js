@@ -1,8 +1,20 @@
 import bcrypt from 'bcryptjs';
 import { pool, tx } from '../db.js';
-import { provisioning, publicUser, rotateSipPassword, syncEndpoint } from '../accounts.js';
+import {
+  getCarrierAccount, provisioning, publicUser, removeCarrierAccount, rotateSipPassword, setCarrierAccount, syncEndpoint,
+} from '../accounts.js';
 
 const number = { type: 'string', pattern: '^[+0-9*#]{2,32}$' };
+
+/** Body for linking a carrier (ISP) SIP account; shared with admin routes. */
+export const carrierBody = {
+  type: 'object', required: ['username', 'password'], additionalProperties: false,
+  properties: {
+    // SIP user part: no spaces, quotes, angle brackets or @
+    username: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9._~+-]+$' },
+    password: { type: 'string', minLength: 1, maxLength: 128 },
+  },
+};
 
 export default async function meRoutes(app) {
   app.addHook('preHandler', app.authenticate);
@@ -38,6 +50,14 @@ export default async function meRoutes(app) {
 
   // Everything the app needs to register: SIP credentials, WSS URL, ICE/TURN servers, push keys.
   app.get('/me/provisioning', async (req) => provisioning(pool, req.user));
+
+  // The user's own carrier (ISP) SIP account, used for their outside calls.
+  app.get('/me/carrier', async (req) => getCarrierAccount(pool, req.user));
+  app.put('/me/carrier', { schema: { body: carrierBody } }, async (req) => tx((c) => setCarrierAccount(c, req.user, req.body)));
+  app.delete('/me/carrier', async (req) => {
+    await tx((c) => removeCarrierAccount(c, req.user));
+    return getCarrierAccount(pool, req.user);
+  });
 
   app.post('/me/sip-password/rotate', async (req) => {
     await rotateSipPassword(pool, req.user.extension);
