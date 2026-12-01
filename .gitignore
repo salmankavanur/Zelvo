@@ -1,0 +1,9 @@
+node_modules/
+dist/
+desktop/web/
+desktop/dist/
+server/.env
+server/secrets/*
+!server/secrets/README.txt
+*.log
+.DS_Store

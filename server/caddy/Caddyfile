@@ -1,0 +1,28 @@
+# Automatic HTTPS for the web app, REST API and SIP-over-WebSocket.
+{$DOMAIN} {
+	encode zstd gzip
+
+	# SIP over secure WebSocket -> Asterisk
+	handle /ws {
+		reverse_proxy 127.0.0.1:8088
+	}
+
+	# REST API (the /internal/* routes are deliberately NOT exposed)
+	handle /api/* {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# Web / PWA client
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(self), microphone=(self)"
+	}
+}

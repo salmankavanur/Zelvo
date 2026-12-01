@@ -1,0 +1,24 @@
+{
+  "name": "zelvo-desktop",
+  "productName": "Zelvo",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "web": "npm --prefix ../client run build && node copy-web.cjs",
+    "start": "npm run web && electron .",
+    "dist": "npm run web && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.zelvo.desktop",
+    "productName": "Zelvo",
+    "files": ["main.cjs", "tray.png", "icon.png", "web/**/*"],
+    "icon": "icon.png",
+    "win": { "target": "nsis" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}

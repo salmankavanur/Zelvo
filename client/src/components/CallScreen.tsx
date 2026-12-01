@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState } from 'react';
+import { engine, type CallView } from '../sip/engine';
+import { unlockAudio } from '../sip/tones';
+import { Keypad } from './Dialpad';
+import { Icon } from './Icon';
+
+function useNow(active: boolean) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+export const fmtDuration = (secs: number) => {
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  return `${h ? `${h}:` : ''}${h ? String(m).padStart(2, '0') : m}:${String(s).padStart(2, '0')}`;
+};
+
+function statusText(c: CallView, now: number) {
+  switch (c.state) {
+    case 'incoming': return c.video ? 'Incoming video call' : 'Incoming call';
+    case 'dialing': return 'Calling…';
+    case 'ringing': return 'Ringing…';
+    case 'early': return 'Connecting…';
+    case 'active': return c.held ? 'On hold' : fmtDuration(Math.floor((now - (c.answeredAt ?? now)) / 1000));
+    case 'ended': return c.endReason ?? 'Call ended';
+  }
+}
+
+function Avatar({ c }: { c: CallView }) {
+  const label = (c.name || c.number).replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase() || '?';
+  return <div className="avatar">{label}</div>;
+}
+
+function VideoPane({ call }: { call: CallView }) {
+  const remote = useRef<HTMLVideoElement>(null);
+  const local = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const { local: l, remote: r } = engine.getStreams(call.id);
+    if (remote.current && r && remote.current.srcObject !== r) remote.current.srcObject = r;
+    if (local.current && l && local.current.srcObject !== l) local.current.srcObject = l;
+  }, [call.id, call.state]);
+  return (
+    <div className="video-pane">
+      <video ref={remote} autoPlay playsInline muted className="video-remote" />
+      <video ref={local} autoPlay playsInline muted className={`video-local ${call.cameraOff ? 'off' : ''}`} />
+    </div>
+  );
+}
+
+function Ctrl({ icon, label, on, onClick, disabled }: { icon: string; label: string; on?: boolean; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button className={`ctrl ${on ? 'on' : ''}`} onClick={onClick} disabled={disabled} aria-pressed={on}>
+      <span className="ctrl-icon"><Icon name={icon} /></span>
+      <span className="ctrl-label">{label}</span>
+    </button>
+  );
+}
+
+function IncomingCard({ c, compact }: { c: CallView; compact?: boolean }) {
+  const answer = (video?: boolean) => { unlockAudio(); void engine.answer(c.id, video); };
+  return (
+    <div className={compact ? 'waiting-card' : 'incoming'}>
+      {!compact && <Avatar c={c} />}
+      <div className="call-who">
+        <div className="call-name">{c.name || c.number}</div>
+        {c.name && <div className="call-number">{c.number}</div>}
+        <div className="call-status">{compact ? 'Call waiting' : statusText(c, Date.now())}</div>
+      </div>
+      <div className="incoming-actions">
+        <button className="round hang" onClick={() => engine.hangup(c.id)} aria-label="Decline"><Icon name="hangup" size={26} /></button>
+        {c.video && (
+          <button className="round call" onClick={() => answer(true)} aria-label="Answer with video"><Icon name="video" size={26} /></button>
+        )}
+        <button className="round call pulse" onClick={() => answer(false)} aria-label="Answer"><Icon name="phone" size={26} /></button>
+      </div>
+    </div>
+  );
+}
+
+export function CallScreen({ calls }: { calls: CallView[] }) {
+  const incoming = calls.filter((c) => c.state === 'incoming');
+  const others = calls.filter((c) => c.state !== 'incoming');
+  const primary =
+    others.find((c) => c.state !== 'ended' && !c.held) ?? others.find((c) => c.state !== 'ended') ?? others[0];
+  const now = useNow(!!primary);
+  const [panel, setPanel] = useState<'none' | 'keypad' | 'transfer'>('none');
+  const [digits, setDigits] = useState('');
+  const [transferTo, setTransferTo] = useState('');
+
+  useEffect(() => { setPanel('none'); setDigits(''); }, [primary?.id]);
+
+  if (!primary) {
+    return <div className="call-screen"><IncomingCard c={incoming[0]} /></div>;
+  }
+
+  const live = primary.state === 'active';
+  const held = others.filter((c) => c.id !== primary.id && c.state !== 'ended');
+
+  return (
+    <div className="call-screen">
+      {incoming.map((c) => <IncomingCard key={c.id} c={c} compact />)}
+
+      {primary.video && live ? <VideoPane call={primary} /> : <Avatar c={primary} />}
+
+      <div className="call-who">
+        <div className="call-name">{primary.name || primary.number}</div>
+        {primary.name && <div className="call-number">{primary.number}</div>}
+        <div className="call-status" aria-live="polite">{statusText(primary, now)}</div>
+      </div>
+
+      {held.map((c) => (
+        <div key={c.id} className="held-row">
+          <span>On hold: {c.name || c.number}</span>
+          <button className="pill" onClick={async () => { await engine.toggleHold(primary.id); await engine.toggleHold(c.id); }}>Swap</button>
+        </div>
+      ))}
+
+      {panel === 'keypad' && (
+        <div className="panel">
+          <div className="dtmf-digits">{digits || ' '}</div>
+          <Keypad onKey={(k) => { if (k === '+') return; setDigits((d) => d + k); engine.sendDtmf(primary.id, k); }} />
+        </div>
+      )}
+      {panel === 'transfer' && (
+        <form className="panel transfer" onSubmit={(e) => { e.preventDefault(); if (transferTo) void engine.transfer(primary.id, transferTo); }}>
+          <input value={transferTo} onChange={(e) => setTransferTo(e.target.value)} inputMode="tel" placeholder="Transfer to number" autoFocus />
+          <button className="btn primary" disabled={!transferTo}>Transfer</button>
+        </form>
+      )}
+
+      <div className="controls">
+        <Ctrl icon={primary.muted ? 'micOff' : 'mic'} label={primary.muted ? 'Unmute' : 'Mute'} on={primary.muted} disabled={!live} onClick={() => engine.toggleMute(primary.id)} />
+        <Ctrl icon="grid" label="Keypad" on={panel === 'keypad'} disabled={!live} onClick={() => setPanel(panel === 'keypad' ? 'none' : 'keypad')} />
+        <Ctrl icon={primary.held ? 'play' : 'pause'} label={primary.held ? 'Resume' : 'Hold'} on={primary.held} disabled={!live} onClick={() => void engine.toggleHold(primary.id)} />
+        <Ctrl icon="transfer" label="Transfer" on={panel === 'transfer'} disabled={!live} onClick={() => setPanel(panel === 'transfer' ? 'none' : 'transfer')} />
+        {primary.video && (
+          <Ctrl icon={primary.cameraOff ? 'videoOff' : 'video'} label="Camera" on={primary.cameraOff} disabled={!live} onClick={() => engine.toggleCamera(primary.id)} />
+        )}
+      </div>
+
+      <button className="round hang big" onClick={() => engine.hangup(primary.id)} disabled={primary.state === 'ended'} aria-label="Hang up">
+        <Icon name="hangup" size={30} />
+      </button>
+    </div>
+  );
+}
