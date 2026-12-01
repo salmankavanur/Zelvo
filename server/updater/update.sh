@@ -36,6 +36,24 @@ register_dashboard() {
   fi
 }
 
+# VPN on the same host (e.g. the wg-easy app): its clients (VPN_SUBNET) live
+# inside that container, so the host has no route back to them and Asterisk's
+# audio to VPN devices is lost. Keep a host route via the container's current
+# IP (it can change when the container restarts). Checked every loop.
+ensure_vpn_route() {
+  [ -n "${VPN_CONTAINER:-}" ] && [ -n "${VPN_SUBNET:-}" ] || return 0
+  ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$VPN_CONTAINER" 2>/dev/null | cut -d' ' -f1)
+  [ -n "$ip" ] || return 0
+  case "$(ip route show "$VPN_SUBNET" 2>/dev/null)" in
+    *"via $ip "*) return 0 ;;
+  esac
+  if ip route replace "$VPN_SUBNET" via "$ip" 2>/dev/null; then
+    log "route $VPN_SUBNET via $VPN_CONTAINER ($ip)"
+  else
+    log "could not add route $VPN_SUBNET via $ip (needs NET_ADMIN)"
+  fi
+}
+
 # The updater can't recreate its own container from inside it, so a short-lived
 # helper container does it when the updater's own files changed.
 self_update_if_changed() {
@@ -72,6 +90,7 @@ deploy() {
 log "watching $REPO ($BRANCH) every ${INTERVAL}s"
 register_dashboard
 while true; do
+  ensure_vpn_route
   if git -C "$REPO" fetch --quiet origin "$BRANCH"; then
     cur=$(git -C "$REPO" rev-parse HEAD)
     new=$(git -C "$REPO" rev-parse "origin/$BRANCH")

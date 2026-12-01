@@ -11,7 +11,12 @@ services:
     build: ./updater
     restart: unless-stopped
     network_mode: host          # health check hits the API on 127.0.0.1
+    cap_add: [NET_ADMIN]        # only for the optional VPN route below
     environment:
+      # Optional: a VPN app on this host whose clients should be able to call
+      # (e.g. VPN_CONTAINER=wg-easy, VPN_SUBNET=10.8.0.0/24). Set in server/.env.
+      VPN_CONTAINER: ${VPN_CONTAINER:-}
+      VPN_SUBNET: ${VPN_SUBNET:-}
       REPO_DIR: ${REPO_DIR:-/DATA/zelvo}
       BRANCH: ${BRANCH:-master}
       INTERVAL: ${INTERVAL:-60}

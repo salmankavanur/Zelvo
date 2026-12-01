@@ -14,7 +14,9 @@ function useNow(active: boolean) {
   return now;
 }
 
-export const fmtDuration = (secs: number) => {
+export const fmtDuration = (raw: number) => {
+  // The ticking clock can lag the answer time by up to a second; never show negatives.
+  const secs = Math.max(0, Math.floor(raw));
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
   const s = secs % 60;
