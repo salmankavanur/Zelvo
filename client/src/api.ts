@@ -16,6 +16,15 @@ export interface Provisioning {
   sip: { username: string; password: string; domain: string; wsServer: string; displayName: string };
   iceServers: RTCIceServer[];
   push: { vapidPublicKey: string | null };
+  /** The user's own carrier (ISP) SIP account used for outside calls. */
+  carrier?: CarrierAccount;
+}
+
+export interface CarrierAccount {
+  available: boolean;
+  configured: boolean;
+  username: string | null;
+  host: string | null;
 }
 
 export interface CallRecord {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, getSession, type Provisioning } from '../api';
+import { api, getSession, type CarrierAccount, type Provisioning } from '../api';
 import { BRAND } from '../brand';
 import { enablePush, pushSupported } from '../push';
 import { engine, type EngineSnapshot } from '../sip/engine';
@@ -31,6 +31,8 @@ export function Settings({ prov, snap, onLogout, onCall, onProvChange }: {
   const [msg, setMsg] = useState('');
   const [name, setName] = useState(prov.user.displayName);
   const [pw, setPw] = useState({ current: '', next: '' });
+  const [line, setLine] = useState({ username: prov.carrier?.username ?? '', password: '' });
+  const carrier = prov.carrier;
   const labelled = devices.some((d) => d.label);
   const canPickOutput = 'setSinkId' in HTMLMediaElement.prototype;
 
@@ -75,6 +77,43 @@ export function Settings({ prov, snap, onLogout, onCall, onProvChange }: {
           <button className="btn" onClick={() => void engine.start(prov)}>Reconnect</button>
         </div>
       </div>
+
+      {carrier?.available && (
+        <div className="card">
+          <h3>Phone line</h3>
+          <p className="muted small">
+            Calls to outside numbers go through your own SIP account at <span className="mono">{carrier.host}</span>.
+          </p>
+          <p className="line-status">
+            <span className={`dot ${carrier.configured ? 'registered' : 'error'}`} />
+            {carrier.configured ? <>Linked as <b className="mono">{carrier.username}</b></> : 'Not linked — outside calls won’t work yet'}
+          </p>
+          <form className="form" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+            await api<CarrierAccount>('/me/carrier', { method: 'PUT', body: { username: line.username.trim(), password: line.password } });
+            setLine({ ...line, password: '' });
+            onProvChange(await api<Provisioning>('/me/provisioning'));
+            return 'Phone line saved';
+          }); }}>
+            <label className="field"><span>SIP username</span>
+              <input value={line.username} onChange={(e) => setLine({ ...line, username: e.target.value })}
+                autoComplete="off" autoCapitalize="none" spellCheck={false} inputMode="text" pattern="[A-Za-z0-9._~+\-]+" maxLength={64} required />
+            </label>
+            <label className="field"><span>SIP password</span>
+              <input type="password" value={line.password} onChange={(e) => setLine({ ...line, password: e.target.value })}
+                autoComplete="new-password" maxLength={128} required placeholder={carrier.configured ? 'Enter to change' : ''} />
+            </label>
+            <button className="btn primary">{carrier.configured ? 'Update phone line' : 'Link phone line'}</button>
+          </form>
+          {carrier.configured && (
+            <button className="link danger-link" onClick={() => void run(async () => {
+              await api<CarrierAccount>('/me/carrier', { method: 'DELETE' });
+              setLine({ username: '', password: '' });
+              onProvChange(await api<Provisioning>('/me/provisioning'));
+              return 'Phone line removed';
+            })}>Remove phone line</button>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <h3>Audio &amp; video</h3>

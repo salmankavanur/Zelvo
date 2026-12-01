@@ -1,0 +1,21 @@
+# Auto-deploy: redeploys Zelvo when the git branch moves (git push -> live in ~1-2 min).
+# Separate project so a Zelvo redeploy never restarts the updater.
+#   docker compose -f docker-compose.updater.yml up -d --build
+#   docker compose -f docker-compose.updater.yml logs -f      # watch deploys
+# The repo must be checked out at REPO_DIR on the host; it is mounted at the
+# same path so the bind mounts in docker-compose.yml resolve on the host.
+name: zelvo-updater
+
+services:
+  updater:
+    build: ./updater
+    restart: unless-stopped
+    network_mode: host          # health check hits the API on 127.0.0.1
+    environment:
+      REPO_DIR: ${REPO_DIR:-/DATA/zelvo}
+      BRANCH: ${BRANCH:-master}
+      INTERVAL: ${INTERVAL:-60}
+      DOCKER_CONFIG: /tmp/.docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${REPO_DIR:-/DATA/zelvo}:${REPO_DIR:-/DATA/zelvo}
