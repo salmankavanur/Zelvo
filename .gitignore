@@ -7,3 +7,4 @@ server/secrets/*
 !server/secrets/README.txt
 *.log
 .DS_Store
+*.tsbuildinfo

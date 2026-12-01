@@ -16,6 +16,10 @@ services:
       BRANCH: ${BRANCH:-master}
       INTERVAL: ${INTERVAL:-60}
       DOCKER_CONFIG: /tmp/.docker
+      # ZimaOS/CasaOS app folder: the updater registers Zelvo on the dashboard.
+      # Set CASAOS_APPS_DIR= (empty) on hosts without ZimaOS/CasaOS.
+      CASAOS_APPS_DIR: ${CASAOS_APPS_DIR:-/var/lib/casaos/apps}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${REPO_DIR:-/DATA/zelvo}:${REPO_DIR:-/DATA/zelvo}
+      - ${CASAOS_HOST_DIR:-/var/lib/casaos/apps}:${CASAOS_APPS_DIR:-/var/lib/casaos/apps}

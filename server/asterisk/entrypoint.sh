@@ -44,9 +44,13 @@ for f in /etc/asterisk-templates/*.conf; do
   envsubst "$VARS" < "$f" > "/etc/asterisk/$name"
 done
 
-# NAT (e.g. AWS/GCP): map the private host IP to the public IP in ICE candidates.
+# NAT (e.g. AWS/GCP, or a LAN server behind a router): map the private host IP
+# to the public IP in ICE candidates. ICE_INCLUDE_LOCAL=yes also keeps the
+# private address as a candidate, so clients on the same LAN can reach Asterisk
+# directly when the router has no NAT reflection (hairpin).
 if [ -n "$LOCAL_IP" ]; then
-  printf '\n[ice_host_candidates]\n%s => %s\n' "$LOCAL_IP" "$PUBLIC_IP" >> /etc/asterisk/rtp.conf
+  opt=""; [ "${ICE_INCLUDE_LOCAL:-no}" = yes ] && opt=",include_local_address"
+  printf '\n[ice_host_candidates]\n%s => %s%s\n' "$LOCAL_IP" "$PUBLIC_IP" "$opt" >> /etc/asterisk/rtp.conf
 fi
 
 chown -R asterisk:asterisk /etc/asterisk /var/lib/asterisk /var/spool/asterisk /var/log/asterisk 2>/dev/null || true

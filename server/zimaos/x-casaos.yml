@@ -1,0 +1,31 @@
+# ZimaOS / CasaOS dashboard metadata for Zelvo. The updater appends this to the
+# resolved compose file (docker compose config) and writes the result to
+# /var/lib/casaos/apps/zelvo/docker-compose.yml, so Zelvo shows on the
+# dashboard. __DOMAIN__ is replaced with DOMAIN from server/.env.
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: caddy
+  author: Zelvo
+  developer: Zelvo
+  category: Communication
+  id: zelvo
+  store_app_id: zelvo
+  is_uncontrolled: false
+  icon: https://__DOMAIN__/icon-512.png
+  thumbnail: https://__DOMAIN__/icon-512.png
+  scheme: https
+  hostname: __DOMAIN__
+  port_map: "443"
+  index: /
+  title:
+    en_us: Zelvo
+  tagline:
+    en_us: Self-hosted VoIP calling
+  description:
+    en_us: >-
+      Zelvo VoIP server: accounts, SIP over WebSocket for the apps, Asterisk,
+      and per-user carrier lines. Deployed and updated automatically from git
+      by the zelvo-updater container.
+  tips: {}
