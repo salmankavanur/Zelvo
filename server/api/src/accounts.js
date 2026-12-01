@@ -92,7 +92,7 @@ export async function provisioning(client, user) {
       username: user.extension,
       password: auth?.password,
       domain: config.domain,
-      wsServer: `wss://${config.domain}/ws`,
+      wsServer: config.sipWsUrl || `wss://${config.domain}/ws`,
       displayName: user.display_name,
     },
     iceServers: iceServers(user.extension),

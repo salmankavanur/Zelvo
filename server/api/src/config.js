@@ -21,6 +21,8 @@ export const config = {
   domain: required('DOMAIN'),
   turnSecret: required('TURN_SECRET'),
   turnHost: opt('TURN_HOST', process.env.DOMAIN),
+  // Override only for local testing (e.g. ws://localhost:8080/ws); default wss://DOMAIN/ws
+  sipWsUrl: opt('SIP_WS_URL'),
   internalKey: required('INTERNAL_API_KEY'),
   allowSignup: opt('ALLOW_SIGNUP') === 'true',
   push: {

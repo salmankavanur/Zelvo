@@ -8,7 +8,8 @@ RUN apk add --no-cache \
 
 COPY conf/ /etc/asterisk-templates/
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+# Strip Windows line endings in case the repo was checked out with CRLF
+RUN sed -i 's/\r$//' /entrypoint.sh /etc/asterisk-templates/* && chmod +x /entrypoint.sh
 
 ENTRYPOINT ["/sbin/tini", "--", "/entrypoint.sh"]
 CMD ["asterisk", "-f", "-vvv", "-U", "asterisk", "-G", "asterisk"]

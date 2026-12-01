@@ -4,12 +4,12 @@
 
 	# SIP over secure WebSocket -> Asterisk
 	handle /ws {
-		reverse_proxy 127.0.0.1:8088
+		reverse_proxy {$ASTERISK_WS:127.0.0.1:8088}
 	}
 
 	# REST API (the /internal/* routes are deliberately NOT exposed)
 	handle /api/* {
-		reverse_proxy 127.0.0.1:3000
+		reverse_proxy {$API_UPSTREAM:127.0.0.1:3000}
 	}
 
 	# Web / PWA client

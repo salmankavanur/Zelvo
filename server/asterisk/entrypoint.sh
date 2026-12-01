@@ -18,9 +18,16 @@ export TRUNK_PASS="${TRUNK_PASS:-}"
 export TRUNK_CALLERID="${TRUNK_CALLERID:-}"
 export TRUNK_REGISTER="${TRUNK_REGISTER:-yes}"
 export LOCAL_IP="${LOCAL_IP:-}"
+export DB_HOST="${DB_HOST:-127.0.0.1}"
+export HTTP_BIND="${HTTP_BIND:-127.0.0.1}"
+export API_URL="${API_URL:-http://127.0.0.1:3000}"
+export RTP_START="${RTP_START:-10000}"
+export RTP_END="${RTP_END:-20000}"
+# LOCAL_IP=auto: use this container's own IP (local Docker Desktop testing)
+if [ "$LOCAL_IP" = auto ]; then LOCAL_IP=$(hostname -i | awk '{print $1}'); export LOCAL_IP; fi
 if [ -n "$TRUNK_HOST" ]; then export TRUNK_ENABLED=yes; else export TRUNK_ENABLED=no; fi
 
-VARS='$DOMAIN $PUBLIC_IP $LOCAL_IP $APP_NAME $POSTGRES_USER $POSTGRES_DB $POSTGRES_PASSWORD $INTERNAL_API_KEY $TRUNK_HOST $TRUNK_PORT $TRUNK_USER $TRUNK_PASS $TRUNK_CALLERID $TRUNK_ENABLED'
+VARS='$DOMAIN $RTP_START $RTP_END $DB_HOST $HTTP_BIND $API_URL $PUBLIC_IP $LOCAL_IP $APP_NAME $POSTGRES_USER $POSTGRES_DB $POSTGRES_PASSWORD $INTERNAL_API_KEY $TRUNK_HOST $TRUNK_PORT $TRUNK_USER $TRUNK_PASS $TRUNK_CALLERID $TRUNK_ENABLED'
 
 # Start from a clean config dir (keep asterisk.conf for the distro's paths).
 find /etc/asterisk -type f ! -name asterisk.conf -delete

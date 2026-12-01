@@ -1,0 +1,67 @@
+# LOCAL TEST STACK (Docker Desktop on Windows/macOS) — not for production.
+# No host networking: services talk over the compose network, ports are mapped.
+#   cp .env.local.example .env.local   (set PUBLIC_IP to this PC's LAN IP)
+#   docker compose -f docker-compose.local.yml --env-file .env.local up -d --build
+# Then open http://localhost:8080  (getUserMedia is allowed on http://localhost)
+name: zelvo-local
+
+x-env: &env
+  APP_NAME: Zelvo
+  DOMAIN: localhost
+  POSTGRES_DB: zelvo
+  POSTGRES_USER: zelvo
+  POSTGRES_PASSWORD: localtestpw
+  JWT_SECRET: local-jwt-secret
+  TURN_SECRET: local-turn-secret
+  INTERNAL_API_KEY: local-internal-key
+  ALLOW_SIGNUP: "true"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment: *env
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports: ["127.0.0.1:55432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zelvo -d zelvo"]
+      interval: 3s
+      retries: 30
+
+  api:
+    build: ./api
+    environment:
+      <<: *env
+      DATABASE_URL: postgres://zelvo:localtestpw@db:5432/zelvo
+      SIP_WS_URL: ws://localhost:8080/ws
+      TURN_HOST: ${PUBLIC_IP:-127.0.0.1}
+    depends_on:
+      db: { condition: service_healthy }
+
+  asterisk:
+    build: ./asterisk
+    environment:
+      <<: *env
+      PUBLIC_IP: ${PUBLIC_IP:-127.0.0.1}
+      LOCAL_IP: auto
+      DB_HOST: db
+      HTTP_BIND: 0.0.0.0
+      API_URL: http://api:3000
+      RTP_START: "10000"
+      RTP_END: "10100"
+    ports:
+      - "10000-10100:10000-10100/udp"
+    depends_on:
+      db: { condition: service_healthy }
+
+  caddy:
+    image: caddy:2.8-alpine
+    environment:
+      DOMAIN: ":8080"
+      ASTERISK_WS: asterisk:8088
+      API_UPSTREAM: api:3000
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../client/dist:/srv/web:ro
+    ports: ["8080:8080"]
+    depends_on: [api, asterisk]
