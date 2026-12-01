@@ -15,7 +15,8 @@ services:
       - dbdata:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     ports:
-      - "127.0.0.1:5432:5432"
+      # Host-networked Asterisk reaches Postgres here; change DB_PORT if 5432 is taken.
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -80,8 +81,15 @@ services:
     network_mode: host
     environment:
       DOMAIN: ${DOMAIN}
+      # Defaults: Let's Encrypt on 80/443. Behind a proxy (e.g. Cloudflare with an
+      # origin certificate on another port) set SITE_ADDRESS, CADDY_TLS and
+      # CADDY_GLOBAL in .env — see .env.example.
+      SITE_ADDRESS: ${SITE_ADDRESS:-${DOMAIN}}
+      CADDY_TLS: ${CADDY_TLS:-}
+      CADDY_GLOBAL: ${CADDY_GLOBAL:-}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./secrets:/secrets:ro
       - ../client/dist:/srv/web:ro
       - caddy_data:/data
       - caddy_config:/config

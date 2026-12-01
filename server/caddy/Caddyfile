@@ -1,5 +1,15 @@
-# Automatic HTTPS for the web app, REST API and SIP-over-WebSocket.
-{$DOMAIN} {
+# Web app, REST API and SIP-over-WebSocket.
+# Default: automatic HTTPS (Let's Encrypt) for {$DOMAIN} on ports 80/443.
+# Behind a proxy, .env can set e.g.
+#   SITE_ADDRESS=voip.example.com:8443
+#   CADDY_TLS=tls /secrets/origin.pem /secrets/origin.key
+#   CADDY_GLOBAL=auto_https disable_redirects
+{
+	{$CADDY_GLOBAL}
+}
+
+{$SITE_ADDRESS} {
+	{$CADDY_TLS}
 	encode zstd gzip
 
 	# SIP over secure WebSocket -> Asterisk

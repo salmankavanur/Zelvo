@@ -73,6 +73,7 @@ services:
     image: caddy:2.8-alpine
     environment:
       DOMAIN: ":8080"
+      SITE_ADDRESS: ":8080"
       ASTERISK_WS: asterisk:8088
       API_UPSTREAM: api:3000
     volumes:
