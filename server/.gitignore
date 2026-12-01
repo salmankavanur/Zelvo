@@ -1,3 +1,4 @@
 .env
 secrets/*
 !secrets/README.txt
+.env.local

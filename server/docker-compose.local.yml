@@ -49,7 +49,17 @@ services:
       API_URL: http://api:3000
       RTP_START: "10000"
       RTP_END: "10100"
+      # Optional ISP trunk; leave TRUNK_HOST empty in .env.local to disable.
+      TRUNK_HOST: ${TRUNK_HOST:-}
+      TRUNK_PORT: ${TRUNK_PORT:-5060}
+      TRUNK_USER: ${TRUNK_USER:-}
+      TRUNK_PASS: ${TRUNK_PASS:-}
+      TRUNK_REGISTER: ${TRUNK_REGISTER:-yes}
+      TRUNK_CALLERID: ${TRUNK_CALLERID:-}
     ports:
+      # SIP for the ISP trunk: some providers ignore rport and reply to the
+      # Via address (PUBLIC_IP:5060), so that port must reach the container.
+      - "5060:5060/udp"
       - "10000-10100:10000-10100/udp"
     depends_on:
       db: { condition: service_healthy }
