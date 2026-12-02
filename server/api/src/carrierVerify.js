@@ -4,7 +4,7 @@
 // clients but authenticate INVITEs normally. So we send an INVITE to a
 // non-existent number ("0"), answer the digest challenge, and look at what the
 // carrier does with the authenticated request:
-//   - accepts the credentials -> "100 Trying" or a routing failure (404/484/503…)
+//   - accepts the credentials -> "100 Trying" or a routing failure (404/484/503...)
 //   - rejects them            -> another 401/407, or 403
 // The attempt is cancelled immediately, so nothing rings and nothing is billed.
 import dgram from 'node:dgram';
@@ -38,7 +38,7 @@ function digestParams(h) {
  * @returns {Promise<{ ok: boolean, reason: string }>} ok=true only when the
  *   carrier accepted the credentials. Network problems resolve to ok=false.
  */
-export async function verifyCarrierLogin({ host, port = 5060, username, password, timeoutMs = 8000 }) {
+export async function verifyCarrierLogin({ host, port = 5060, username, password, timeoutMs = 8000, trace = null }) {
   let ip;
   try { ip = (await dns.lookup(host, { family: 4 })).address; } catch { return { ok: false, reason: 'carrier host not found' }; }
 
@@ -73,7 +73,7 @@ export async function verifyCarrierLogin({ host, port = 5060, username, password
 
   const responses = [];
   let wake = null;
-  sock.on('message', (buf) => { const r = parse(buf); if (r && (r.headers['call-id'] || '') === callId) { responses.push(r); wake?.(); } });
+  sock.on('message', (buf) => { const r = parse(buf); if (r && (r.headers["call-id"] || "") === callId) { trace?.(`${r.code} ${r.phrase} (${r.headers.cseq})`); responses.push(r); wake?.(); } });
   const next = (ms) => new Promise((res) => {
     if (responses.length) return res(responses.shift());
     const t = setTimeout(() => { wake = null; res(null); }, ms);
