@@ -31,6 +31,9 @@ export const config = {
     host: opt('CARRIER_HOST'),
     port: Number(opt('CARRIER_PORT', '5060')),
   },
+  // Apps may sign in with the carrier login itself (POST /api/auth/carrier);
+  // the first sign-in creates the Zelvo account.
+  carrierLogin: opt('CARRIER_LOGIN', 'true') !== 'false',
   push: {
     vapidPublicKey: opt('VAPID_PUBLIC_KEY'),
     vapidPrivateKey: opt('VAPID_PRIVATE_KEY'),

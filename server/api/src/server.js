@@ -5,6 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import { config } from './config.js';
 import { pool } from './db.js';
 import authRoutes from './routes/auth.js';
+import carrierAuthRoutes from './routes/carrierAuth.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
 import internalRoutes from './routes/internal.js';
@@ -36,6 +37,7 @@ app.get('/api/health', async () => {
 
 await app.register(async (api) => {
   await api.register(authRoutes);
+  await api.register(carrierAuthRoutes);
   await api.register(meRoutes);
   await api.register(adminRoutes);
 }, { prefix: '/api' });
