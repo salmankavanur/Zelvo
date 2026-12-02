@@ -32,10 +32,29 @@ export interface CallView {
   endReason?: string;
 }
 
+export type OutputKind = 'bluetooth' | 'headset' | 'speaker' | 'earpiece' | 'default' | 'other';
+
+export interface AudioOutput {
+  /** '' = the browser's default output */
+  id: string;
+  label: string;
+  kind: OutputKind;
+  groupId: string;
+}
+
+export interface AudioRouting {
+  outputs: AudioOutput[];
+  /** id of the output calls are playing on */
+  current: string;
+  /** false when the browser doesn't let pages choose an output (e.g. iOS Safari) */
+  canSelect: boolean;
+}
+
 export interface EngineSnapshot {
   reg: RegState;
   regError?: string;
   calls: CallView[];
+  audio: AudioRouting;
 }
 
 export interface DevicePrefs {
@@ -52,6 +71,31 @@ interface Entry {
 
 const PREFS_KEY = `${BRAND.storagePrefix}.devices`;
 
+const BLUETOOTH = /bluetooth|airpods|\bbuds?\b|hands-?free|\bbt\b|a2dp|\bsco\b/i;
+const HEADSET = /headset|headphone|earphone|earbud|wired|usb audio|jabra|plantronics|\bpoly\b/i;
+const EARPIECE = /earpiece|receiver|handset/i;
+const SPEAKER = /speaker/i;
+
+function classify(label: string): OutputKind {
+  if (BLUETOOTH.test(label)) return 'bluetooth';
+  if (HEADSET.test(label)) return 'headset';
+  if (EARPIECE.test(label)) return 'earpiece';
+  if (SPEAKER.test(label)) return 'speaker';
+  return 'other';
+}
+
+/** Audio outputs as the user should see them: one "Default" entry, no duplicates. */
+function toOutputs(devices: MediaDeviceInfo[]): AudioOutput[] {
+  const out: AudioOutput[] = [{ id: '', label: 'Default', kind: 'default', groupId: '' }];
+  for (const d of devices) {
+    if (d.kind !== 'audiooutput' || !d.deviceId || d.deviceId === 'default' || d.deviceId === 'communications') continue;
+    out.push({ id: d.deviceId, label: d.label || `Output ${out.length}`, kind: classify(d.label), groupId: d.groupId });
+  }
+  return out;
+}
+
+const isPersonal = (o?: AudioOutput) => o?.kind === 'bluetooth' || o?.kind === 'headset';
+
 function loadPrefs(): DevicePrefs {
   try {
     return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') as DevicePrefs;
@@ -66,7 +110,13 @@ export class PhoneEngine {
   private prov?: Provisioning;
   private entries = new Map<string, Entry>();
   private listeners = new Set<() => void>();
-  private snapshot: EngineSnapshot = { reg: 'idle', calls: [] };
+  private snapshot: EngineSnapshot = { reg: 'idle', calls: [], audio: { outputs: [], current: '', canSelect: false } };
+  private devices: MediaDeviceInfo[] = [];
+  private outputs: AudioOutput[] = toOutputs([]);
+  /** output used for calls; chosen automatically unless the user picks one */
+  private outputId = '';
+  private manualOutput = false;
+  private readonly canSelectOutput = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
   private stopping = false;
   private reconnectTimer?: number;
   private reconnectAttempts = 0;
@@ -79,6 +129,7 @@ export class PhoneEngine {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') this.reconnectNow();
     });
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => void this.refreshDevices(true));
   }
 
   // ---------- store ----------
@@ -89,7 +140,12 @@ export class PhoneEngine {
   getSnapshot = () => this.snapshot;
 
   private emit(patch: Partial<EngineSnapshot> = {}) {
-    this.snapshot = { ...this.snapshot, ...patch, calls: [...this.entries.values()].map((e) => ({ ...e.view })) };
+    this.snapshot = {
+      ...this.snapshot,
+      ...patch,
+      calls: [...this.entries.values()].map((e) => ({ ...e.view })),
+      audio: { outputs: this.outputs, current: this.outputId, canSelect: this.canSelectOutput },
+    };
     this.updateTones();
     this.listeners.forEach((fn) => fn());
   }
@@ -270,8 +326,10 @@ export class PhoneEngine {
     audio.autoplay = true;
     audio.setAttribute('playsinline', '');
     document.body.appendChild(audio);
-    this.applySink(audio);
+    if (!this.hasLiveCall()) this.manualOutput = false; // new call: route automatically again
     this.entries.set(id, { session, view, audio });
+    this.applySink(audio);
+    void this.autoRoute();
 
     session.stateChange.addListener((state) => {
       const e = this.entries.get(id);
@@ -313,7 +371,10 @@ export class PhoneEngine {
     const sdh = this.sdh(id);
     if (!e || !sdh) return;
     e.audio.srcObject = sdh.remoteMediaStream;
+    this.applySink(e.audio);
     e.audio.play().catch(() => { /* autoplay blocked until next gesture */ });
+    // The microphone is granted by now, so device names are known: route again.
+    void this.autoRoute();
   }
 
   getStreams(id: string): { local?: MediaStream; remote?: MediaStream } {
@@ -426,13 +487,111 @@ export class PhoneEngine {
   setPrefs(p: DevicePrefs) {
     this.prefs = { ...this.prefs, ...p };
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(this.prefs)); } catch { /* private mode */ }
+    if (this.hasLiveCall() && 'outputId' in p) void this.setOutput(p.outputId ?? '');
+  }
+
+  // ---------- audio routing ----------
+  // Like a phone: a Bluetooth or wired headset is used as soon as it's there,
+  // otherwise the output the user chose; the microphone follows the headset.
+
+  private hasLiveCall() {
+    return [...this.entries.values()].some((e) => e.view.state !== 'ended');
+  }
+
+  private autoOutput(): string {
+    const pick = (k: OutputKind) => this.outputs.find((o) => o.kind === k)?.id;
+    const saved = this.prefs.outputId && this.outputs.some((o) => o.id === this.prefs.outputId) ? this.prefs.outputId : undefined;
+    return pick('bluetooth') ?? pick('headset') ?? saved ?? pick('earpiece') ?? '';
+  }
+
+  private async refreshDevices(changed = false) {
+    let list: MediaDeviceInfo[];
+    try { list = await navigator.mediaDevices.enumerateDevices(); } catch { return; }
+    const before = new Set(this.outputs.map((o) => o.id));
+    const knewNames = this.devices.some((d) => d.label);
+    this.devices = list;
+    this.outputs = toOutputs(list);
+    if (this.hasLiveCall()) {
+      const plugged = changed && knewNames ? this.outputs.find((o) => !before.has(o.id) && isPersonal(o)) : undefined;
+      if (plugged) {
+        this.manualOutput = false; // a headset was just connected: switch to it, like a phone
+        await this.setOutput(plugged.id, false);
+      } else if (!this.outputs.some((o) => o.id === this.outputId)) {
+        this.manualOutput = false; // the device in use went away
+        await this.setOutput(this.autoOutput(), false);
+      } else {
+        await this.followMic();
+      }
+    }
+    this.emit();
+  }
+
+  private async autoRoute() {
+    await this.refreshDevices();
+    if (this.hasLiveCall() && !this.manualOutput) await this.setOutput(this.autoOutput(), false);
+  }
+
+  /** Play calls on this output ('' = default). The microphone follows headsets. */
+  async setOutput(id: string, manual = true) {
+    if (!this.outputs.some((o) => o.id === id)) id = '';
+    if (manual) this.manualOutput = true;
+    this.outputId = id;
     for (const e of this.entries.values()) this.applySink(e.audio);
+    await this.followMic();
+    this.emit();
   }
 
   private applySink(el: HTMLAudioElement) {
-    const sink = this.prefs.outputId;
-    const media = el as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
-    if (sink && media.setSinkId) media.setSinkId(sink).catch(() => undefined);
+    if (!this.canSelectOutput) return;
+    const media = el as HTMLAudioElement & { setSinkId: (id: string) => Promise<void>; sinkId?: string };
+    if (media.sinkId !== this.outputId) media.setSinkId(this.outputId).catch(() => undefined);
+  }
+
+  /** Switch the call microphone to the headset's own mic, or back to the normal one. */
+  private async followMic() {
+    const inputs = this.devices.filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'communications');
+    if (!inputs.some((d) => d.label)) return; // no microphone permission yet
+    const out = this.outputs.find((o) => o.id === this.outputId);
+    const headsetMic = isPersonal(out) ? inputs.find((d) => d.groupId && d.groupId === out?.groupId) : undefined;
+    const preferred = this.prefs.inputId && inputs.some((d) => d.deviceId === this.prefs.inputId) ? this.prefs.inputId : undefined;
+    const want = headsetMic?.deviceId ?? preferred;
+    const headsetGroups = new Set(this.outputs.filter(isPersonal).map((o) => o.groupId).filter(Boolean));
+
+    const needsSwitch = (t: MediaStreamTrack) => {
+      const cur = t.getSettings().deviceId;
+      const info = inputs.find((d) => d.deviceId === cur);
+      if (t.readyState === 'ended' || (cur && cur !== 'default' && !info)) return true; // unplugged
+      if (want) return cur !== want;
+      return !!info && headsetGroups.has(info.groupId); // leaving a headset: back to the normal mic
+    };
+    const stale = [...this.entries.values()]
+      .filter((e) => e.view.state !== 'ended')
+      .flatMap((e) => {
+        const sdh = this.sdh(e.view.id);
+        return (sdh?.peerConnection?.getSenders() ?? []).map((sender) => ({ sender, sdh }));
+      })
+      .filter(({ sender }) => sender.track?.kind === 'audio' && needsSwitch(sender.track));
+    if (!stale.length) return;
+
+    let fresh: MediaStreamTrack | undefined;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { ...(want ? { deviceId: { exact: want } } : {}), echoCancellation: true, noiseSuppression: true },
+      });
+      fresh = stream.getAudioTracks()[0];
+    } catch {
+      return; // keep the current mic
+    }
+    if (!fresh) return;
+    for (const [i, { sender, sdh }] of stale.entries()) {
+      const old = sender.track!;
+      const next = i === 0 ? fresh : fresh.clone();
+      next.enabled = old.enabled; // keeps mute and hold
+      await sender.replaceTrack(next).catch(() => undefined);
+      const local = sdh?.localMediaStream;
+      if (local) { local.removeTrack(old); local.addTrack(next); }
+      old.stop();
+    }
   }
 
   // ---------- tones ----------

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { engine, type CallView } from '../sip/engine';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { engine, type AudioOutput, type CallView, type OutputKind } from '../sip/engine';
 import { unlockAudio } from '../sip/tones';
 import { Keypad } from './Dialpad';
 import { Icon } from './Icon';
+import { BRAND } from '../brand';
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(Date.now());
@@ -64,6 +65,72 @@ function Ctrl({ icon, label, on, onClick, disabled }: { icon: string; label: str
   );
 }
 
+const ROUTE_ICON: Record<OutputKind, string> = {
+  bluetooth: 'bluetooth', headset: 'headphones', speaker: 'speaker', earpiece: 'phone', default: 'speaker', other: 'speaker',
+};
+const ROUTE_NAME: Record<OutputKind, string> = {
+  bluetooth: 'Bluetooth', headset: 'Headset', speaker: 'Speaker', earpiece: 'Phone', default: 'Audio', other: 'Audio',
+};
+const isPersonal = (o: AudioOutput) => o.kind === 'bluetooth' || o.kind === 'headset';
+
+/** What the call screen offers for audio output on this device/browser. */
+function useAudioRoutes() {
+  const audio = useSyncExternalStore(engine.subscribe, () => engine.getSnapshot().audio);
+  const phoneLike = audio.outputs.some((o) => o.kind === 'earpiece');
+  // On a phone the earpiece is the default, so a separate "Default" entry only confuses.
+  const options = phoneLike ? audio.outputs.filter((o) => o.kind !== 'default') : audio.outputs;
+  const current = options.find((o) => o.id === audio.current) ?? options[0];
+  const speaker = options.find((o) => o.kind === 'speaker');
+  const earpiece = options.find((o) => o.kind === 'earpiece');
+  // Plain phone (no headset): the button simply toggles speaker <-> earpiece.
+  const toggle = audio.canSelect && speaker && earpiece && !options.some(isPersonal) ? { speaker, earpiece } : undefined;
+  const choosable = audio.canSelect && options.length > 1;
+  return { options, current, toggle, choosable };
+}
+
+function RoutePanel({ onDone }: { onDone: () => void }) {
+  const { options, current, choosable } = useAudioRoutes();
+  if (!choosable) {
+    return (
+      <div className="panel">
+        <p className="panel-note">
+          This browser doesn't let web pages switch between speaker and earpiece. Use your phone's own audio
+          controls, or the {BRAND.name} app, which can switch it.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="panel route-list" role="listbox" aria-label="Audio output">
+      {options.map((o) => (
+        <button
+          key={o.id || 'default'}
+          role="option"
+          aria-selected={o.id === current?.id}
+          className={`route ${o.id === current?.id ? 'on' : ''}`}
+          onClick={() => { void engine.setOutput(o.id); onDone(); }}
+        >
+          <Icon name={ROUTE_ICON[o.kind]} />
+          <span className="grow">{o.kind === 'default' ? 'Default' : o.label}</span>
+          {o.id === current?.id && <Icon name="check" size={18} />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AudioCtrl({ open, onOpen, disabled }: { open: boolean; onOpen: () => void; disabled?: boolean }) {
+  const { current, toggle, choosable } = useAudioRoutes();
+  if (toggle) {
+    const on = current?.id === toggle.speaker.id;
+    return <Ctrl icon="speaker" label="Speaker" on={on} disabled={disabled} onClick={() => void engine.setOutput(on ? toggle.earpiece.id : toggle.speaker.id)} />;
+  }
+  if (choosable && current) {
+    return <Ctrl icon={ROUTE_ICON[current.kind]} label={ROUTE_NAME[current.kind]} on={open} disabled={disabled} onClick={onOpen} />;
+  }
+  return <Ctrl icon="speaker" label="Speaker" on={open} disabled={disabled} onClick={onOpen} />;
+}
+
 function IncomingCard({ c, compact }: { c: CallView; compact?: boolean }) {
   const answer = (video?: boolean) => { unlockAudio(); void engine.answer(c.id, video); };
   return (
@@ -91,7 +158,7 @@ export function CallScreen({ calls }: { calls: CallView[] }) {
   const primary =
     others.find((c) => c.state !== 'ended' && !c.held) ?? others.find((c) => c.state !== 'ended') ?? others[0];
   const now = useNow(!!primary);
-  const [panel, setPanel] = useState<'none' | 'keypad' | 'transfer'>('none');
+  const [panel, setPanel] = useState<'none' | 'keypad' | 'transfer' | 'audio'>('none');
   const [digits, setDigits] = useState('');
   const [transferTo, setTransferTo] = useState('');
 
@@ -129,6 +196,7 @@ export function CallScreen({ calls }: { calls: CallView[] }) {
           <Keypad onKey={(k) => { if (k === '+') return; setDigits((d) => d + k); engine.sendDtmf(primary.id, k); }} />
         </div>
       )}
+      {panel === 'audio' && <RoutePanel onDone={() => setPanel('none')} />}
       {panel === 'transfer' && (
         <form className="panel transfer" onSubmit={(e) => { e.preventDefault(); if (transferTo) void engine.transfer(primary.id, transferTo); }}>
           <input value={transferTo} onChange={(e) => setTransferTo(e.target.value)} inputMode="tel" placeholder="Transfer to number" autoFocus />
@@ -137,6 +205,7 @@ export function CallScreen({ calls }: { calls: CallView[] }) {
       )}
 
       <div className="controls">
+        <AudioCtrl open={panel === 'audio'} disabled={primary.state === 'ended'} onOpen={() => setPanel(panel === 'audio' ? 'none' : 'audio')} />
         <Ctrl icon={primary.muted ? 'micOff' : 'mic'} label={primary.muted ? 'Unmute' : 'Mute'} on={primary.muted} disabled={!live} onClick={() => engine.toggleMute(primary.id)} />
         <Ctrl icon="grid" label="Keypad" on={panel === 'keypad'} disabled={!live} onClick={() => setPanel(panel === 'keypad' ? 'none' : 'keypad')} />
         <Ctrl icon={primary.held ? 'play' : 'pause'} label={primary.held ? 'Resume' : 'Hold'} on={primary.held} disabled={!live} onClick={() => void engine.toggleHold(primary.id)} />
